@@ -406,37 +406,16 @@ impl Resizer {
         });
 
         match (horiz_coeffs, vert_coeffs) {
-            (Some(mut horiz_coeffs), Some(mut vert_coeffs)) => {
+            (Some(horiz_coeffs), Some(mut vert_coeffs)) => {
                 if P::components_is_u8() {
                     // For u8-based images, it is faster to do the vertical pass first
                     // instead of the horizontal.
-                    let x_first = horiz_coeffs.min_bound_start();
-                    let temp_width = horiz_coeffs.max_bound_end() - x_first;
-                    let mut temp_image = get_temp_image_from_buffer(
-                        &mut self.convolution_buffer,
-                        temp_width,
-                        dst_height,
-                    );
-
-                    P::vert_convolution(
+                    P::vertical_first(
                         src_view,
-                        &mut temp_image,
-                        x_first,
-                        vert_coeffs,
-                        self.cpu_extensions,
-                    );
-
-                    // Shift bounds for the horizontal pass
-                    horiz_coeffs
-                        .bounds
-                        .iter_mut()
-                        .for_each(|b| b.start -= x_first);
-
-                    P::horiz_convolution(
-                        &temp_image,
                         dst_view,
-                        0,
                         horiz_coeffs,
+                        vert_coeffs,
+                        &mut self.convolution_buffer,
                         self.cpu_extensions,
                     );
                 } else {
@@ -530,7 +509,7 @@ impl Resizer {
 
 /// Creates an inner image container from part of the given buffer.
 /// Buffer may be expanded if its size is less than required for the image.
-fn get_temp_image_from_buffer<P: PixelTrait>(
+pub(crate) fn get_temp_image_from_buffer<P: PixelTrait>(
     buffer: &mut Vec<u8>,
     width: u32,
     height: u32,

@@ -880,6 +880,32 @@ mod u8x4 {
     type P = U8x4;
 
     #[test]
+    #[cfg(not(feature = "rayon"))]
+    fn vertical_bands_match_full_passes() {
+        let mut src = Image::new(203, 289, PixelType::U8x4);
+        for (i, byte) in src.buffer_mut().iter_mut().enumerate() {
+            *byte = ((i * 19) ^ (i >> 7) ^ (i >> 9)) as u8;
+        }
+        let mut resizer = Resizer::new();
+        let mut reference = Resizer::new();
+        let options = ResizeOptions::new().use_alpha(false);
+        for height in [31, 32, 33, 64, 65, 345] {
+            // Compute both axes separately to force a full-height intermediate.
+            let mut tmp = Image::new(src.width(), height, PixelType::U8x4);
+            let mut expected = Image::new(73, height, PixelType::U8x4);
+            let mut actual = Image::new(73, height, PixelType::U8x4);
+            reference.resize(&src, &mut tmp, &options).unwrap();
+            let crop = options.crop(23.5, 0., 151., height as f64);
+            reference.resize(&tmp, &mut expected, &crop).unwrap();
+            let crop = options.crop(23.5, 0., 151., src.height() as f64);
+            resizer.resize(&src, &mut actual, &crop).unwrap();
+            assert_eq!(actual.buffer(), expected.buffer(), "height {height}");
+        }
+        // Allow for alignment and Vec growth, but not a full-height allocation.
+        assert!(resizer.size_of_internal_buffers() < 203 * 64 * 4);
+    }
+
+    #[test]
     fn invalid_crop_box() {
         let mut resizer = Resizer::new();
         let src_image = Image::new(1, 1, P::pixel_type());

@@ -1,4 +1,6 @@
 use super::{Coefficients, Convolution};
+#[cfg(not(feature = "rayon"))]
+use crate::compat::Vec;
 use crate::convolution::optimisations::Normalizer16;
 use crate::convolution::vertical_u8::vert_convolution_u8;
 use crate::pixels::U8x4;
@@ -17,6 +19,40 @@ mod wasm32;
 type P = U8x4;
 
 impl Convolution for P {
+    #[cfg(not(feature = "rayon"))]
+    fn vertical_first(
+        src_view: &impl ImageView<Pixel = Self>,
+        dst_view: &mut impl ImageViewMut<Pixel = Self>,
+        mut horiz_coeffs: Coefficients,
+        vert_coeffs: Coefficients,
+        buffer: &mut Vec<u8>,
+        cpu_extensions: CpuExtensions,
+    ) {
+        let x_first = horiz_coeffs.min_bound_start();
+        let temp_width = horiz_coeffs.max_bound_end() - x_first;
+        for bound in &mut horiz_coeffs.bounds {
+            bound.start -= x_first;
+        }
+        let dst_width = dst_view.width();
+        // Quantize once for the entire image so the fixed-point precision
+        // does not depend on which rows happen to share a band.
+        let horizontal = Normalizer16::new(horiz_coeffs);
+        let vertical = Normalizer16::new(vert_coeffs);
+        // Bound the intermediate to 1 MiB at a source width of 8192 pixels.
+        const BAND_ROWS: usize = 32;
+        let mut top = 0;
+        for band in vertical.into_bands(BAND_ROWS) {
+            let height = band.chunks_len() as u32;
+            let mut temp = crate::resizer::get_temp_image_from_buffer(buffer, temp_width, height);
+            vert_convolution_u8(src_view, &mut temp, x_first, &band, cpu_extensions);
+            let mut dst =
+                crate::images::TypedCroppedImageMut::from_ref(dst_view, 0, top, dst_width, height)
+                    .unwrap();
+            horiz_convolution(&temp, &mut dst, 0, &horizontal, cpu_extensions);
+            top += height;
+        }
+    }
+
     fn horiz_convolution(
         src_view: &impl ImageView<Pixel = Self>,
         dst_view: &mut impl ImageViewMut<Pixel = Self>,

@@ -48,6 +48,21 @@ pub(crate) struct Normalizer16 {
 }
 
 impl Normalizer16 {
+    #[cfg(not(feature = "rayon"))]
+    pub(super) fn into_bands(self, rows: usize) -> impl Iterator<Item = Self> {
+        let precision = self.precision;
+        let mut chunks = self.chunks.into_iter();
+        core::iter::from_fn(move || {
+            if chunks.len() == 0 {
+                return None;
+            }
+            Some(Self {
+                precision,
+                chunks: chunks.by_ref().take(rows).collect(),
+            })
+        })
+    }
+
     #[inline]
     pub fn new(coefficients: Coefficients) -> Self {
         let max_weight = coefficients

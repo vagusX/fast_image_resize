@@ -32,6 +32,39 @@ cfg_if::cfg_if! {
 }
 
 pub(crate) trait Convolution: InnerPixel {
+    fn vertical_first(
+        src_view: &impl ImageView<Pixel = Self>,
+        dst_view: &mut impl ImageViewMut<Pixel = Self>,
+        mut horiz_coeffs: Coefficients,
+        vert_coeffs: Coefficients,
+        buffer: &mut Vec<u8>,
+        cpu_extensions: CpuExtensions,
+    ) where
+        Self: crate::PixelTrait,
+    {
+        let dst_height = dst_view.height();
+        let x_first = horiz_coeffs.min_bound_start();
+        let temp_width = horiz_coeffs.max_bound_end() - x_first;
+        let mut temp_image =
+            crate::resizer::get_temp_image_from_buffer(buffer, temp_width, dst_height);
+
+        Self::vert_convolution(
+            src_view,
+            &mut temp_image,
+            x_first,
+            vert_coeffs,
+            cpu_extensions,
+        );
+
+        // Shift bounds for the horizontal pass
+        horiz_coeffs
+            .bounds
+            .iter_mut()
+            .for_each(|b| b.start -= x_first);
+
+        Self::horiz_convolution(&temp_image, dst_view, 0, horiz_coeffs, cpu_extensions);
+    }
+
     fn horiz_convolution(
         src_view: &impl ImageView<Pixel = Self>,
         dst_view: &mut impl ImageViewMut<Pixel = Self>,
